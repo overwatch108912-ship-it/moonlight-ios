@@ -1,0 +1,40 @@
+name: HAYES iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [hayes-korean]
+permissions:
+  contents: read
+jobs:
+  ipa:
+    if: github.event.repository.private == false
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Test keyboard edits
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -framework Foundation Tests/KeyboardDiff.m -o "$RUNNER_TEMP/keyboard-tests"
+          "$RUNNER_TEMP/keyboard-tests"
+      - name: Build for iPhone
+        run: |
+          python3 setup-deps.py
+          xcodebuild -downloadPlatform iOS
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir Payload
+          ditto build/Build/Products/Release-iphoneos/Moonlight.app Payload/Moonlight.app
+          test -x Payload/Moonlight.app/Moonlight
+          plutil -lint Payload/Moonlight.app/Info.plist
+          ditto -c -k --keepParent Payload HAYES-unsigned.ipa
+          unzip -tq HAYES-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HAYES-unsigned
+          path: HAYES-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

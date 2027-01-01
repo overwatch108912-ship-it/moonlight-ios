@@ -21,6 +21,15 @@ int main(void) {
         assert(keyboardBoundary(@"hello!", NO));
         assert(!keyboardBoundary(@"한글 ", YES));
         assert(!keyboardBoundary(@"한", NO));
+        HAYESDraft *draft = [HAYESDraft new];
+        for (NSArray *updates in @[@[@"1",@"12",@"123",@"1234",@"12345",@"123456"],
+                                   @[@"ㅇ",@"아",@"안",@"안ㄴ",@"안녕",@"안녕하세요",@"안녕하세요"],
+                                   @[@"하",@"한",@"하"], @[@"abc ",@"abc 한글 123"], @[@"0",@"00"]]) {
+            for (NSString *update in updates) draft.text = update;
+            assert([[draft takeText] isEqualToString:updates.lastObject]);
+            assert([draft takeText].length == 0);
+        }
+        NSLog(@"Passed 5 draft sequences including duplicate submit");
         NSLog(@"Passed %lu edits and 7 checks", (unsigned long)cases.count);
     }
     return 0;

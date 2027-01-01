@@ -23,6 +23,10 @@
     OnScreenControls* onScreenControls;
     
     KeyboardInputField* keyInputField;
+    HAYESDraft *draft;
+    UILabel *draftPreview;
+    UIButton *modeButton;
+    UIButton *sendButton;
     NSString* sentKeyboardText;
     dispatch_queue_t keyboardTextQueue;
     BOOL isInputingText;
@@ -74,6 +78,7 @@
     [keyInputField setSmartQuotesType:UITextSmartQuotesTypeNo];
     [keyInputField setSmartInsertDeleteType:UITextSmartInsertDeleteTypeNo];
     [keyInputField setInlinePredictionType:UITextInlinePredictionTypeNo];
+    [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
     [self addSubview:keyInputField];
     
 #if TARGET_OS_TV
@@ -426,10 +431,33 @@
                 UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
                 
                 [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
-                keyInputField.inputAccessoryView = customToolbarView;
+                UIInputView *panel = [[UIInputView alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 88) inputViewStyle:UIInputViewStyleKeyboard];
+                panel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                modeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+                [modeButton setTitle:@"한글" forState:UIControlStateNormal];
+                [modeButton addTarget:self action:@selector(toggleDraft) forControlEvents:UIControlEventTouchUpInside];
+                sendButton = [UIButton buttonWithType:UIButtonTypeSystem];
+                [sendButton setTitle:@"전송" forState:UIControlStateNormal];
+                [sendButton addTarget:self action:@selector(sendDraft) forControlEvents:UIControlEventTouchUpInside];
+                sendButton.enabled = NO;
+                draftPreview = [[UILabel alloc] init];
+                draftPreview.lineBreakMode = NSLineBreakByTruncatingHead;
+                draftPreview.text = @"KR2 · 실시간";
+                draftPreview.textAlignment = NSTextAlignmentCenter;
+                [draftPreview setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+                UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[modeButton, draftPreview, sendButton]];
+                row.frame = CGRectMake(12, 0, panel.bounds.size.width - 24, 44);
+                row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                row.spacing = 10;
+                [modeButton.widthAnchor constraintEqualToConstant:60].active = YES;
+                [sendButton.widthAnchor constraintEqualToConstant:60].active = YES;
+                [panel addSubview:row];
+                customToolbarView.frame = CGRectMake(0, 44, panel.bounds.size.width, 44);
+                customToolbarView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                [panel addSubview:customToolbarView];
+                keyInputField.inputAccessoryView = panel;
 #endif
                 [keyInputField becomeFirstResponder];
-                [keyInputField addTarget:self action:@selector(onKeyboardPressed:) forControlEvents:UIControlEventEditingChanged];
                 
                 // Undo causes issues for our state management, so turn it off
                 [keyInputField.undoManager disableUndoRegistration];
@@ -802,7 +830,36 @@
     return gestureRecognizer.name == nil || ![gestureRecognizer.name hasPrefix:@"kbProductivity."];
 }
 
+- (void)toggleDraft {
+    if (keyInputField.markedTextRange || draft.text.length || keysDown.count) return;
+    draft = draft ? nil : [HAYESDraft new];
+    sentKeyboardText = @"";
+    keyInputField.text = draft ? @"" : @"0";
+    [modeButton setTitle:draft ? @"실시간" : @"한글" forState:UIControlStateNormal];
+    draftPreview.text = draft ? @"KR2 · 입력 후 전송" : @"KR2 · 실시간";
+    sendButton.enabled = NO;
+}
+
+- (void)sendDraft {
+    if (!draft) return;
+    if (keyInputField.markedTextRange) [keyInputField unmarkText];
+    draft.text = keyInputField.text;
+    NSString *message = [draft takeText];
+    keyInputField.text = @"";
+    sendButton.enabled = NO;
+    draftPreview.text = @"KR2 · 입력 후 전송";
+    if (!message.length) return;
+    dispatch_async(keyboardTextQueue, ^{
+        NSData *bytes = [message dataUsingEncoding:NSUTF8StringEncoding];
+        LiSendUtf8TextEvent(bytes.bytes, (unsigned int)bytes.length);
+    });
+}
+
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    if (draft) {
+        [self sendDraft];
+        return NO;
+    }
     // This method is called when the "Return" key is pressed.
 
     // Commit any in-progress IME composition and send it before the Return key
@@ -822,6 +879,8 @@
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
+    draft = nil;
+    draftPreview.text = @"";
     for (NSNumber* keyCode in keysDown) {
         LiSendKeyboardEvent([keyCode shortValue], KEY_ACTION_UP, 0);
     }
@@ -864,7 +923,13 @@
 }
 
 - (void)onKeyboardPressed:(UITextField *)textField {
-    NSString* inputText = textField.text ?: @"";
+    if (draft) {
+        draft.text = textField.text ?: @"";
+        draftPreview.text = draft.text.length ? draft.text : @"KR2 · 입력 후 전송";
+        sendButton.enabled = draft.text.length > 0;
+        return;
+    }
+    NSString* inputText = [textField.text copy] ?: @"";
 
     // While an IME is composing, the marked text isn't final yet. For most IMEs
     // (Japanese, Chinese) it can contain Latin letters that must not reach the host,

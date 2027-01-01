@@ -51,3 +51,16 @@ static BOOL keyboardBoundary(NSString* text, BOOL marked) {
         [[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:last] ||
         [[NSCharacterSet punctuationCharacterSet] characterIsMember:last];
 }
+
+// A field update replaces the entire local draft. Only an explicit commit consumes it.
+@interface HAYESDraft : NSObject
+@property(nonatomic, copy) NSString *text;
+- (NSString *)takeText;
+@end
+@implementation HAYESDraft
+- (NSString *)takeText {
+    NSString *result = self.text.precomposedStringWithCanonicalMapping ?: @"";
+    self.text = @"";
+    return result;
+}
+@end

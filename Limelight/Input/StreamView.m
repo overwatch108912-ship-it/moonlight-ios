@@ -19,6 +19,36 @@
 
 #import "KeyboardDiff.h"
 
+#if !TARGET_OS_TV
+#import "KeyboardSlots.h"
+
+@interface MLKeyboardBar : UIView
+@property(nonatomic, copy) NSArray<UIView *> *live;
+@property(nonatomic, copy) NSArray<UIView *> *compose;
+@property(nonatomic) BOOL composing;
+@end
+
+@implementation MLKeyboardBar
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    NSArray<UIView *> *items = self.composing ? self.compose : self.live;
+    for (UIView *item in self.subviews) item.hidden = ![items containsObject:item];
+    UIEdgeInsets inset = self.safeAreaInsets;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        NSRange slot = MLKeyboardSlot(floor(self.bounds.size.width), ceil(inset.left),
+                                      ceil(inset.right), self.composing, i);
+        UIView *item = items[i];
+        item.frame = CGRectMake(slot.location, 0, slot.length, self.bounds.size.height);
+    }
+}
+@end
+#endif
+
 @implementation StreamView {
     OnScreenControls* onScreenControls;
     
@@ -417,44 +447,32 @@
                 keyInputField.delegate = self;
                 [self resetKeyboardTextField:keyInputField];
 #if !TARGET_OS_TV
-                // Prepare the toolbar above the keyboard for more options
-                UIToolbar *customToolbarView = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
-                
-                UIBarButtonItem *doneBarButton = [self createButtonWithImageNamed:@"DoneIcon.png" backgroundColor:[UIColor clearColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x00 isToggleable:NO];
-                UIBarButtonItem *windowsBarButton = [self createButtonWithImageNamed:@"WindowsIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x5B isToggleable:YES];
-                UIBarButtonItem *tabBarButton = [self createButtonWithImageNamed:@"TabIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x09 isToggleable:NO];
-                UIBarButtonItem *shiftBarButton = [self createButtonWithImageNamed:@"ShiftIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA0 isToggleable:YES];
-                UIBarButtonItem *escapeBarButton = [self createButtonWithImageNamed:@"EscapeIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x1B isToggleable:NO];
-                UIBarButtonItem *controlBarButton = [self createButtonWithImageNamed:@"ControlIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA2 isToggleable:YES];
-                UIBarButtonItem *altBarButton = [self createButtonWithImageNamed:@"AltIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0xA4 isToggleable:YES];
-                UIBarButtonItem *deleteBarButton = [self createButtonWithImageNamed:@"DeleteIcon.png" backgroundColor:[UIColor blackColor] target:self action:@selector(toolbarButtonClicked:) keyCode:0x2E isToggleable:NO];
-                UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-                
-                [customToolbarView setItems:[NSArray arrayWithObjects:doneBarButton, windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton, flexibleSpace, nil]];
-                UIInputView *panel = [[UIInputView alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 88) inputViewStyle:UIInputViewStyleKeyboard];
+                MLKeyboardBar *panel = [[MLKeyboardBar alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 44)];
                 panel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-                modeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-                [modeButton setTitle:@"한글" forState:UIControlStateNormal];
-                [modeButton addTarget:self action:@selector(toggleDraft) forControlEvents:UIControlEventTouchUpInside];
-                sendButton = [UIButton buttonWithType:UIButtonTypeSystem];
-                [sendButton setTitle:@"전송" forState:UIControlStateNormal];
-                [sendButton addTarget:self action:@selector(sendDraft) forControlEvents:UIControlEventTouchUpInside];
+                panel.backgroundColor = UIColor.secondarySystemBackgroundColor;
+                panel.clipsToBounds = YES;
+                UIButton *close = [self shortcut:@"×" code:0 toggle:NO];
+                close.accessibilityLabel = @"키보드 닫기";
+                modeButton = [self barButton:@"한글" action:@selector(toggleDraft)];
+                sendButton = [self barButton:@"전송" action:@selector(sendDraft)];
                 sendButton.enabled = NO;
-                draftPreview = [[UILabel alloc] init];
+                draftPreview = [UILabel new];
                 draftPreview.lineBreakMode = NSLineBreakByTruncatingHead;
-                draftPreview.text = @"KR2 · 실시간";
-                draftPreview.textAlignment = NSTextAlignmentCenter;
-                [draftPreview setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-                UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[modeButton, draftPreview, sendButton]];
-                row.frame = CGRectMake(12, 0, panel.bounds.size.width - 24, 44);
-                row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-                row.spacing = 10;
-                [modeButton.widthAnchor constraintEqualToConstant:60].active = YES;
-                [sendButton.widthAnchor constraintEqualToConstant:60].active = YES;
-                [panel addSubview:row];
-                customToolbarView.frame = CGRectMake(0, 44, panel.bounds.size.width, 44);
-                customToolbarView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-                [panel addSubview:customToolbarView];
+                draftPreview.font = [UIFont systemFontOfSize:15];
+                draftPreview.clipsToBounds = YES;
+                panel.live = @[close, modeButton,
+                    [self shortcut:@"Win" code:0x5B toggle:YES],
+                    [self shortcut:@"Esc" code:0x1B toggle:NO],
+                    [self shortcut:@"Tab" code:0x09 toggle:NO],
+                    [self shortcut:@"⇧" code:0xA0 toggle:YES],
+                    [self shortcut:@"Ctrl" code:0xA2 toggle:YES],
+                    [self shortcut:@"Alt" code:0xA4 toggle:YES],
+                    [self shortcut:@"Del" code:0x2E toggle:NO]];
+                panel.live[5].accessibilityLabel = @"Shift";
+                panel.compose = @[close, modeButton, draftPreview, sendButton];
+                for (UIView *key in panel.live) [panel addSubview:key];
+                [panel addSubview:draftPreview];
+                [panel addSubview:sendButton];
                 keyInputField.inputAccessoryView = panel;
 #endif
                 [keyInputField becomeFirstResponder];
@@ -468,23 +486,28 @@
     }
 }
 
-- (UIBarButtonItem *)createButtonWithImageNamed:(NSString *)imageName backgroundColor:(UIColor *)backgroundColor target:(id)target action:(SEL)action keyCode:(NSInteger)keyCode isToggleable:(BOOL)isToggleable {
-    UIImage *image = [UIImage imageNamed:imageName];
-    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.image = image;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
-    config.background.backgroundColor = backgroundColor;
-    config.background.cornerRadius = 10.0;
-    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
-    button.frame = CGRectMake(0, 0, 30, 30);
-    button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    objc_setAssociatedObject(button, "keyCode", @(keyCode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(button, "isToggleable", @(isToggleable), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(button, "isOn", @(NO), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIBarButtonItem *barButton = [[UIBarButtonItem alloc] initWithCustomView:button];
-    return barButton;
+#if !TARGET_OS_TV
+- (UIButton *)barButton:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.7;
+    button.titleLabel.numberOfLines = 1;
+    button.clipsToBounds = YES;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
 }
+
+- (UIButton *)shortcut:(NSString *)title code:(NSInteger)keyCode toggle:(BOOL)toggle {
+    UIButton *button = [self barButton:title action:@selector(toolbarButtonClicked:)];
+    [button setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+    button.layer.cornerRadius = 8;
+    objc_setAssociatedObject(button, "keyCode", @(keyCode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(button, "isToggleable", @(toggle), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return button;
+}
+#endif
 
 - (void)toolbarButtonClicked:(UIButton *)sender {
     BOOL isToggleable = [objc_getAssociatedObject(sender, "isToggleable") boolValue];
@@ -492,9 +515,9 @@
     if (isToggleable){
         isOn = !isOn;
         // Update the button's appearance based on its new state
-        UIButtonConfiguration *config = sender.configuration;
-        config.background.backgroundColor = isOn ? [UIColor lightGrayColor] : [UIColor blackColor];
-        sender.configuration = config;
+        sender.backgroundColor = isOn ? UIColor.systemBlueColor : UIColor.clearColor;
+        [sender setTitleColor:isOn ? UIColor.whiteColor : UIColor.labelColor forState:UIControlStateNormal];
+        sender.accessibilityTraits = UIAccessibilityTraitButton | (isOn ? UIAccessibilityTraitSelected : 0);
     }
     // Update the new on/off state of the button
     objc_setAssociatedObject(sender, "isOn", @(isOn), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -836,7 +859,12 @@
     sentKeyboardText = @"";
     keyInputField.text = draft ? @"" : @"0";
     [modeButton setTitle:draft ? @"실시간" : @"한글" forState:UIControlStateNormal];
-    draftPreview.text = draft ? @"KR2 · 입력 후 전송" : @"KR2 · 실시간";
+#if !TARGET_OS_TV
+    MLKeyboardBar *panel = (MLKeyboardBar *)keyInputField.inputAccessoryView;
+    panel.composing = draft != nil;
+    [panel setNeedsLayout];
+#endif
+    draftPreview.text = draft ? @"입력 후 전송" : @"";
     sendButton.enabled = NO;
 }
 
@@ -847,7 +875,7 @@
     NSString *message = [draft takeText];
     keyInputField.text = @"";
     sendButton.enabled = NO;
-    draftPreview.text = @"KR2 · 입력 후 전송";
+    draftPreview.text = @"입력 후 전송";
     if (!message.length) return;
     dispatch_async(keyboardTextQueue, ^{
         NSData *bytes = [message dataUsingEncoding:NSUTF8StringEncoding];
@@ -925,7 +953,7 @@
 - (void)onKeyboardPressed:(UITextField *)textField {
     if (draft) {
         draft.text = textField.text ?: @"";
-        draftPreview.text = draft.text.length ? draft.text : @"KR2 · 입력 후 전송";
+        draftPreview.text = draft.text.length ? draft.text : @"입력 후 전송";
         sendButton.enabled = draft.text.length > 0;
         return;
     }

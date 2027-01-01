@@ -1,8 +1,26 @@
+#import "../Limelight/Input/KeyboardSlots.h"
 #import "../Limelight/Input/KeyboardDiff.h"
 #include <assert.h>
 
 int main(void) {
     @autoreleasepool {
+        for (NSNumber *width in @[@320,@375,@390,@430,@568,@667,@812,@844,@852,@932,@1024,@1366]) {
+            for (NSUInteger side = 0; side < 4; side++) {
+                NSUInteger w = width.unsignedIntegerValue;
+                NSUInteger inset = w > 500 ? 62 : 0;
+                NSUInteger left = (side & 1) ? inset : 0, right = (side & 2) ? inset : 0;
+                for (int mode = 0; mode < 2; mode++) {
+                    NSUInteger previous = left;
+                    for (NSUInteger i = 0; i < (mode ? 4 : 9); i++) {
+                        NSRange slot = MLKeyboardSlot(w, left, right, mode, i);
+                        assert(slot.location >= previous && NSMaxRange(slot) <= w - right);
+                        assert(slot.length >= (mode && i == 2 ? 100 : 34));
+                        previous = NSMaxRange(slot);
+                    }
+                }
+            }
+        }
+        NSLog(@"Passed 96 layout cases");
         NSData *data = [NSData dataWithContentsOfFile:@"Tests/edits.json"];
         NSArray *cases = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
         assert(cases.count > 0);

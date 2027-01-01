@@ -2,19 +2,21 @@ name: HAYES SDK26 IPA
 on:
   workflow_dispatch:
   push:
-    branches: [hayes-sdk26]
+    branches: [moon-light-3]
 permissions:
   contents: read
 jobs:
   ipa:
     if: github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Select Xcode 26.3 on the hosted runner
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
       - name: Test keyboard edits
         run: |
           xcrun --sdk macosx clang -fobjc-arc -fblocks -framework Foundation Tests/KeyboardDiff.m -o "$RUNNER_TEMP/keyboard-tests"

@@ -1,14 +1,14 @@
-name: HAYES iOS IPA
+name: HAYES SDK26 IPA
 on:
   workflow_dispatch:
   push:
-    branches: [hayes-korean]
+    branches: [hayes-sdk26]
 permissions:
   contents: read
 jobs:
   ipa:
     if: github.event.repository.private == false
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
@@ -22,7 +22,7 @@ jobs:
       - name: Build for iPhone
         run: |
           python3 setup-deps.py
-          xcodebuild -downloadPlatform iOS
+          xcodebuild -version
           xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Package unsigned IPA
         run: |
